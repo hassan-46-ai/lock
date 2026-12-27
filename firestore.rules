@@ -1,0 +1,53 @@
+rules_version = '2';
+
+// Each user can touch ONLY their own data under /users/{uid}.
+// Documents may contain only the allow-listed fields below, so a bug (or a malicious
+// client) cannot store extra plaintext fields. Records are never hard-deleted
+// (deletions are tombstones) and versions can only move forward.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    function validRecord(d) {
+      return d.keys().hasOnly(['v', 'deleted', 'createdAt', 'updatedAt', 'deviceId', 'versions', 'syncedAt'])
+        && d.keys().hasAll(['v', 'deleted', 'createdAt', 'updatedAt', 'deviceId', 'versions', 'syncedAt'])
+        && d.v is int && d.v >= 1 && d.v < 1000000
+        && d.deleted is bool
+        && d.createdAt is int
+        && d.updatedAt is int
+        && d.deviceId is string && d.deviceId.size() <= 64
+        && d.versions is map && d.versions.size() <= 101
+        && (d.deleted == false || d.versions.size() == 0)
+        && d.syncedAt == request.time;
+    }
+
+    // Wrapped key bundles. Created once; never replaced or deleted.
+    match /users/{uid}/vault/meta {
+      allow read: if signedIn(uid);
+      allow create: if signedIn(uid)
+        && request.resource.data.keys().hasOnly(['schema', 'passphrase', 'recovery', 'updatedAt'])
+        && request.resource.data.schema == 1
+        && request.resource.data.passphrase is map
+        && request.resource.data.recovery is map
+        && request.resource.data.updatedAt is int;
+      allow update, delete: if false;
+    }
+
+    // One document per account: ciphertext, version numbers and timestamps only.
+    match /users/{uid}/records/{rid} {
+      allow read: if signedIn(uid);
+      allow create: if signedIn(uid) && rid.size() <= 100 && validRecord(request.resource.data);
+      allow update: if signedIn(uid)
+        && validRecord(request.resource.data)
+        && request.resource.data.v > resource.data.v;
+      allow delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

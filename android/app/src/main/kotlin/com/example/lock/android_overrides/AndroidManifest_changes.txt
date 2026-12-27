@@ -1,0 +1,15 @@
+Edit android/app/src/main/AndroidManifest.xml:
+
+1. Directly inside <manifest ...> (above <application>), add:
+
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
+
+2. On the <application ...> tag, add:
+
+    android:allowBackup="false"
+    android:fullBackupContent="false"
+
+   (keeps the database and settings out of Android cloud backups)
+
+3. Leave the rest as generated. The activity must still be ".MainActivity".
